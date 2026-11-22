@@ -126,7 +126,7 @@ do
 		continue
 
 	# Patch
-	! cargo audit --deny warnings &&
+	! cargo au &&
 		echo -e "### Audit failed: $pkg\n" &&
 		auditfailed[$pkg]=1
 	((!release)) &&
@@ -139,7 +139,7 @@ do
 		continue
 
 	echo "--- $toml version increased: $new"
-	! sed -i "s/$curr/$new/" $readme &&
+	! sed -i "s/$curr/$new/g" $readme &&
 		echo -e "### Skip: version update in $readme unsuccesful: $pkg\n" &&
 		continue
 
