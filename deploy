@@ -1,75 +1,119 @@
 #!/usr/bin/env bash
 set -e  # Exit on any error
 # deploy - Provision VPS
-# Usage:  deploy <remote> [=]
-#   <remote>:  Host from ~/.ssh/config
-#   If '=' is given, setting up the authorized key is skipped
+# Usage:  deploy <host>
+#   <host>:  Host from ~/.ssh/config
 # Actions:
 # * Set up authorized_keys [optional]
-# * Copy this script to remote
+# * Copy this script to host
 # * Execute it with .<myid>
+#   - Configure TZ
 #   - Update repo
 #   - Install basic software
-#   - Configure TZ
 #   - Uninstall snap (Ubuntu)
 #   - Get github.com/pepa65/misc
-#   - Install nano (from source) and tmux
-
-prov=$0 remote=$1 myid=$(</etc/machine-id)
+#   - Install nano and tmux config
+#   - Configure and restart sshd
 
 Inf(){	# 1:msg
-	echo "-- $1"
+	echo "--- $1"
 }
 Err(){ # 1:msg 2:ret
-	echo "## $1"
+	echo "### $1"
 	exit $2
 }
 
-# Priming remote
-if [[ $remote && ! ${remote:0:1} = . ]]
-then # Host specified and not an ID
-	[[ $2 != = ]] &&
-		Inf "Setting up authorized_keys on $remote" &&
-		ssh-copy-id -i ~/.ssh/id_ed25519.pub "$remote"
-	Inf "Copying '$prov' from $myid to $remote..."
-	scp -q "$prov" "$1":
-	prov=${prov##*/}
-	Inf "Executing '$prov' on $remote..."
-	ssh "$1" "bash $prov" ".$myid"
+[[ -z $1 ]] &&
+	Err 'Need Host (from ~/.ssh/config) as first argument' 2
+
+myscript=$0 host=$1 myid=$(</etc/machine-id) pub=$2
+
+# Priming host
+if [[ $host && ! ${host:0:1} = . ]]
+then # Host (not .myid) specified
+	Inf "Copying '$myscript' from $myid to $host..."
+	scp -q "$myscript" "$host:"
+	myscr=${myscript##*/}
+	Inf "Executing '$myscr' on $host..."
+	ssh "$1" "bash $myscr" ".$myid" "$(<~/.ssh/id_ed25519.pub)"
 	exit
 fi
 
-# On the remote already?
-[[ -z $1 ]] &&
-	Err "Need HOST (from ~/.ssh/config)" 1
-
-# On the remote already??
-me=$(whoami) id=$(</etc/machine-id) fromid=${1:1}
+# .myid given: check if really on the host already
+user=$(whoami) id=$(</etc/machine-id) fromid=${host:1}
 [[ $fromid = $id ]] &&
-	Err "Same machine, exiting" 2
+	Err "Same machine (/etc/machine-id: $id), exiting" 3
 
-Inf "User $me on $id (from $fromid): $(hostname -A)"
-
-# On the remote!
+# On the host!
+Inf "User $user on $id (from $fromid): $(hostname -A)"
 set -xv
-sudo -S apt update
-sudo -S dpkg-reconfigure tzdata
-sudo -S apt-get install -y ne dfc dcfldd tiv iftop iotop colordiff dwdiff caca-utils git tmux aptitude rsync csvtool jq psmisc lsof telnet
-sudo -S apt purge -y snapd
-sudo -S apt-mark hold snapd
-[[ -d git ]] || mkdir git
-cd git
-[[ ! -d misc ]] && git clone https://gitlab.com/pepa65/misc && misc/buildnano && sudo -S ln -sf ~/.nanorc /root/
-if [[ ! -f ~/.tmux.conf ]]
-then
-	cp misc/.tmux.conf ~/
-	echo -e "\n#PP\nsource ~/git/misc/pp\n" >>~/.bashrc
-	echo -e "\n#PP\nsource $HOME/git/misc/pp\n" |sudo -S tee -a /root/.bashrc
-fi
+# Make sure we have authorization
+[[ ! $user = root ]] &&
+	sudo -i
+
+timedatectl set-timezone Asia/Bangkok
+grep -q '^#[ ]*en_US.UTF-8' &&
+	sed -i 's/^#[ ]*en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+grep -q '^#[ ]*th_TH.UTF-8' &&
+	sed -i 's/^#[ ]*th_TH.UTF-8/th_TH.UTF-8/' /etc/locale.gen
+locale-gen
+apt update
+dpkg-reconfigure tzdata
+apt-get install -y ne dfc dcfldd tiv iftop iotop colordiff dwdiff caca-utils git tmux aptitude rsync csvtool jq psmisc lsof telnet
+apt purge -y snapd
+apt-mark hold snapd
 
 # Install c & l
 wget 4e4.in/c
 wget 4e4.in/l
 chmod +x c l
-sudo mv c l /usr/local/bin/
-sudo chown root:root /usr/local/bin/*
+mv c l /usr/local/bin/
+
+# Our favorite user-setup: pp=1000 PeterPasschier1965=1001
+! id pp &>/dev/null &&
+	adduser pp &&
+	adduser pp sudo
+! id PeterPasschier1965 &>/dev/null &&
+	adduser PeterPasschier1965 --force-badname
+mkdir -p /home/PeterPasschier1965/.ssh
+chmod 700 /home/PeterPasschier1965/.ssh
+echo "$pub" >>/home/PeterPasschier1965/.ssh/authorized_keys
+chmod 600 /home/PeterPasschier1965/.ssh/authorized_keys
+chown PeterPasschier1965:PeterPasschier1965 -R /home/PeterPasschier1965/.ssh
+
+# Become pp and be at home
+su - pp -s /bin/bash -c '
+	cd /home/pp
+	wget -O .nanorc 4e4.in/nanorc
+	sed -i 's/^include/#include/' .nanorc
+	[[ ! -d git ]] &&
+		mkdir git
+	cd git
+	[[ ! -d misc ]] &&
+		git clone https://gitlab.com/pepa65/misc
+	[[ ! -f ~/.tmux.conf ]] &&
+		cp misc/.tmux.conf ~/
+'
+
+# Root again
+cp /home/pp/.nanorc /home/pp/git/misc/pp /root/
+cp /home/pp/.nanorc /home/pp/git/misc/pp /home/PeterPasschier1965/
+chown root:root /root/*
+chown PeterPasschier1965:PeterPasschier1965 /home/PeterPasschier1965/*
+! grep -q '^source pp$' /home/pp/.bashrc &&
+	echo -e "\n#PP\nsource pp\n" >>/home/pp/.bashrc
+! grep -q '^source pp$' /root/.bashrc &&
+	echo -e "\n#PP\nsource pp\n" >>/root/.bashrc
+! grep -q '^source pp$' /home/PeterPasschier1965/.bashrc &&
+	echo -e "\n#PP\nsource pp\n" >>/home/PeterPasschier1965/.bashrc
+! grep -q '^alias s=' /home/PeterPasschier1965/.bashrc &&
+	echo -e "\nalias s='su pp -c \"cd; tmux attach -t pp || tmux new -n pp\"'\n" >>/home/PeterPasschier1965/.bashrc
+
+sed -i 's/^PermitRootLogin/#PermitRootLogin/' /etc/ssh/sshd_config
+sed -i 's/^X11Forwarding/#X11Forwarding/' /etc/ssh/sshd_config
+! grep -q PeterPasschier1965 &&
+	sed -i '0,/Include/!b;//a Port 5691\nAllowUsers PeterPasschier1965\n' /etc/ssh/sshd_config
+Inf "Only ssh to user 'PeterPasschier1965' at port 5691 going forward!"
+[[ -z $pub ]] &&
+	Err "Empty pubkey, so can't login without password" ||
+	systemctl restart sshd

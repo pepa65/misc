@@ -173,7 +173,8 @@ do
 			b+=_android
 		rm -f "$b"
 		cp "$f" "$b"
-		upx --best --lzma "$b"
+		[[ ! $b = *_android ]] &&
+			upx --best --lzma "$b"
 		scp "$b" mail1:
 		binaries+="$b "
 	done
