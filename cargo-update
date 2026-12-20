@@ -53,14 +53,16 @@ fi
 	all=1
 
 # Show suitable Rust projects
-declare -A versions
+declare -A versions names
 for t in $(find "$git" |grep "/$toml$" |grep -v /target/package/)
 do
 	repo=$(cd ${t%$toml}; [[ -d .git ]] &&
-			git remote -v |grep '^origin' |grep ' (push)$' |grep "${host//./\\.}[:/]$user/" |head -1) &&
+			git remote -v |grep '^origin' |grep ' (push)$' |grep "${host//./\\.}[:/]$user/") &&
+		repo=$(head -1 <<<"$repo") &&
 		grep '^authors' "$t" |grep -q "$author" &&
 		v=$(grep '^version = ' "$t") &&
 		v=${v##* } v=${v//\"} p=${t#$git} p=${p%/$toml} &&
+		names[$p]="$(grep '^name = ' "$t" |grep -o '"[^"]*"$' |head -1) " &&
 		versions[$p]=$v
 done
 ((${#versions[@]}==0)) &&
@@ -69,7 +71,16 @@ done
 
 packages=$(grep -o '[^ ]*' <<<${!versions[@]} |sort |tr $'\n' ' ')
 packages=${packages%?}
-echo -e "--- Suitable packages:\n    $packages"
+echo -en "--- Suitable packages(crates):\n   "
+for p in $packages
+do
+	echo -n " $p"
+	name=${names[$p]//\"} name=${name:0: -1}
+	[[ ! $p = $name ]] &&
+		echo -n "($name)"
+done
+echo
+
 ((help)) &&
 	echo "--- Usage:  ${0##*/} [-h|--help] | [-n|--norun] [-r|--release COMMIT_TILE PKG] | -a|--all | PKG..." &&
 	exit 0
@@ -214,7 +225,7 @@ do
 		continue  # Continue on failed crates.io upload
 	rm -rf "$git$pkg/target" &&
 		echo "--- Target cache $git$pkg/target deleted!"
-	echo -e "=== Release published to crates.io: $pkg\n"
+	echo -e "=== Release published to crates.io: ${names[$pkg]}\n"
 	success+="$pkg "
 	unset "failed[$pkg]"
 done

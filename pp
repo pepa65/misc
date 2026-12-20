@@ -83,7 +83,11 @@ bt(){ [[ $1 == *\&* ]] && aria2c "$1" || echo "Use single quotes!";}
 c(){ type -P c >/dev/null && command c --paging always --tabs 2 --plain "$@" || less -RMgx2 "$@";}
 cx(){ [[ -d $1 ]] && command l -aBgHl --time-style=long-iso "$1" |less -RMgx2 +G || less -RMgx2 +G "$1";}
 ff(){ [[ $2 ]] && d="$2" || d='.'; find "$d" |grep -s --color=auto --devices=skip -I "$1";}
-pdfc(){ (($#<2 || $#>3)) && echo "PDF Resize needs: <input.pdf> <output.pdf> [1] (third argument optional, gives better quality)" && return 1; [[ $3 = 1 ]] && q=ebook || q=screen; gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dPDFSETTINGS=/"$q" -dNOPAUSE -dQUIET -dBATCH -sOutputFile="$2" "$1";}
+pdfc(){
+	(($#<2 || $#>3)) && echo "PDF Resize needs: INPUT.pdf OUTPUT.pdf [DPI] (DPI default: 96)" && return 1
+	q=${3:-96}
+	gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dDownsampleColorImages=true -dColorImageResolution=$q -dDownsampleGrayImages=true -dGrayImageResolution=$q -dNOPAUSE -dQUIET -dBATCH -sOutputFile="$2" "$1"
+}
 pdfcl(){ (($#!=2)) && echo "PDF Clean needs 2 arguments: <input.pdf> and <output.pdf>" && return 1; t=$(mktemp); pdf2ps "$1" "$t"; ps2pdf "$t" "$2"; rm -- "$t";}
 qv(){ qpdfview --unique "$@" &}
 d2u(){ # Remove all CR/^M/\r at the end of lines (before newline/NL/^J/\n)
@@ -331,10 +335,14 @@ tosrv(){
 		echo "Need file to transfer to servers" &&
 		return 2
 	[[ ! -f $1 ]] &&
-		echo "Does not exist: $1" &&
+		echo "No file '$1'" &&
 		return 1
+	[[ ! ~/bin/$1 = $(readlink -e "$1") ]] &&
+		cp "$1" ~/bin/ &&
+		echo "Copied '$1' to ~/bin/"
 	for s in mail{0,1,2,3} backup pp
 	do
+		echo "Copied '$1' to server $s:"
 		scp "$1" $s:
 	done
 }
@@ -450,5 +458,6 @@ alias pop3mail2='curl -u mailsink pop3s://mail2.zwer.men --request'
 alias srm='command srm -dlv'
 alias termcolors='c=(Default White Black DarkGray Red LightRed  Green LightGreen Brown Yellow Blue LightBlue Purple LightPurple Cyan LightCyan LightGray BoldWhite) i=0; echo "   fg:   bg:  40m   41m   42m   43m   44m   45m   46m   47m"; for f in "   0m" " 1;0m" "  30m" "1;30m" "  31m" "1;31m" "  32m" "1;32m" "  33m" "1;33m" "  34m" "1;34m" "  35m" "1;35m" "  36m" "1;36m" "  37m" "1;37m"; do g=${f// }; echo -en " $f \e[$g  #  "; for b in 40m 41m 42m 43m 44m 45m 46m 47m; do echo -en "$EINS \e[$g\e[$b  #  \e[0m"; done; echo "  ${c[i++]}"; done'
 alias ct='crontab -l >~/crontabOld && crontab -e && crontab -l >~/crontabNew'
+alias hn=hostnamectl
 
 addpath ~/bin $GOBIN $GOROOT/bin ~/.luav/bin ~/.nimble/bin /usr/lib/dart/bin ~/.cargo/bin /opt/flutter/bin ~/.cabal/bin ~/.modular/pkg/packages.modular.com_mojo/bin ~/.cargo/bin /opt/cosmo/bin /opt/cosmos/bin

@@ -26,16 +26,18 @@ Err(){ # 1:msg 2:ret
 [[ -z $1 ]] &&
 	Err 'Need Host (from ~/.ssh/config) as first argument' 2
 
-myscript=$0 host=$1 myid=$(</etc/machine-id) pub=$2
+myscript=$0 host=$1 myid=$(</etc/machine-id)
+shift
+pub=$@
 
-# Priming host
+# Prepping host
 if [[ $host && ! ${host:0:1} = . ]]
-then # Host (not .myid) specified
+then # Host (not .myid) specified: on master
 	Inf "Copying '$myscript' from $myid to $host..."
-	scp -q "$myscript" "$host:"
+	scp -q "$myscript" ~/git/pp/postfixdovecot "$host:"
 	myscr=${myscript##*/}
 	Inf "Executing '$myscr' on $host..."
-	ssh "$1" "bash $myscr" ".$myid" "$(<~/.ssh/id_ed25519.pub)"
+	ssh -t "$1" "bash $myscr" ".$myid" "$(<~/.ssh/id_ed25519.pub)"
 	exit
 fi
 
@@ -52,9 +54,9 @@ set -xv
 	sudo -i
 
 timedatectl set-timezone Asia/Bangkok
-grep -q '^#[ ]*en_US.UTF-8' &&
+grep -q '^#[ ]*en_US.UTF-8' /etc/locale.gen &&
 	sed -i 's/^#[ ]*en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
-grep -q '^#[ ]*th_TH.UTF-8' &&
+grep -q '^#[ ]*th_TH.UTF-8' /etc/locale.gen &&
 	sed -i 's/^#[ ]*th_TH.UTF-8/th_TH.UTF-8/' /etc/locale.gen
 locale-gen
 apt update
@@ -82,17 +84,28 @@ chmod 600 /home/PeterPasschier1965/.ssh/authorized_keys
 chown PeterPasschier1965:PeterPasschier1965 -R /home/PeterPasschier1965/.ssh
 
 # Become pp and be at home
-su - pp -s /bin/bash -c '
+su -l pp -s /bin/bash -c '
 	cd /home/pp
-	wget -O .nanorc 4e4.in/nanorc
-	sed -i 's/^include/#include/' .nanorc
-	[[ ! -d git ]] &&
+	if [[ ! -f .nanorc ]]
+	then
+		if wget -O .nanorc 4e4.in/nanorc
+		then
+			sed -i 's/^include/#include/' .nanorc
+		fi
+	fi
+	if [[ ! -d git ]]
+	then
 		mkdir git
+	fi
 	cd git
-	[[ ! -d misc ]] &&
+	if [[ ! -d misc ]]
+	then
 		git clone https://gitlab.com/pepa65/misc
-	[[ ! -f ~/.tmux.conf ]] &&
-		cp misc/.tmux.conf ~/
+	fi
+	if [[ ! -f ~/.tmux.conf ]]
+	then
+		cp misc/.tmux.conf misc/pp ~/
+	fi
 '
 
 # Root again
@@ -111,7 +124,7 @@ chown PeterPasschier1965:PeterPasschier1965 /home/PeterPasschier1965/*
 
 sed -i 's/^PermitRootLogin/#PermitRootLogin/' /etc/ssh/sshd_config
 sed -i 's/^X11Forwarding/#X11Forwarding/' /etc/ssh/sshd_config
-! grep -q PeterPasschier1965 &&
+! grep -q PeterPasschier1965 /etc/ssh/sshd_config &&
 	sed -i '0,/Include/!b;//a Port 5691\nAllowUsers PeterPasschier1965\n' /etc/ssh/sshd_config
 Inf "Only ssh to user 'PeterPasschier1965' at port 5691 going forward!"
 [[ -z $pub ]] &&
